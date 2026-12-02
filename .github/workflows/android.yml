@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
-          sed -i 's/V1.4.2 UI preview/V1.5.0/g' www/index.html
+          sed -i 's/V1.4.2 UI preview/V1.5.1/g' www/index.html
           sed -i "s/if('serviceWorker' in navigator)/if(false)/g" www/index.html
           npm init -y
           npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
@@ -35,21 +35,74 @@ jobs:
           npx cap add android
           npx cap sync android
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Apply native safe area and Pulse icon
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/src/main/java/com/pulse/budget/MainActivity.java')
+          p.write_text("""package com.pulse.budget;
+          import android.os.Bundle;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.graphics.Insets;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              android.view.View root = findViewById(android.R.id.content);
+              ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+              });
+              ViewCompat.requestApplyInsets(root);
+            }
+          }
+          """)
+          res=Path('android/app/src/main/res')
+          (res/'drawable').mkdir(exist_ok=True)
+          vector="""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <path android:fillColor="#111111" android:pathData="M0,0H108V108H0Z"/>
+          <path android:fillColor="#D91B2B" android:pathData="M26,36Q26,30 32,30H77Q83,30 83,36V76Q83,82 77,82H32Q26,82 26,76Z"/>
+          <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M31,30L67,21L76,30"/>
+          <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M32,55H40L46,44L53,67L60,55H68"/>
+          <path android:fillColor="#171717" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:pathData="M69,48H86V64H69Z"/>
+          <path android:fillColor="#FFFFFF" android:pathData="M75,56a2,2 0,1 0,4 0a2,2 0,1 0,-4 0"/>
+          </vector>"""
+          (res/'drawable/pulse_budget_icon.xml').write_text(vector)
+          for folder in res.glob('mipmap*'):
+            for name in ('ic_launcher','ic_launcher_round'):
+              for old in folder.glob(name+'.*'): old.unlink()
+          folder=res/'mipmap-anydpi'
+          folder.mkdir(exist_ok=True)
+          for name in ('ic_launcher','ic_launcher_round'):
+            (folder/(name+'.xml')).write_text(vector)
+          folder=res/'mipmap-anydpi-v26'
+          folder.mkdir(exist_ok=True)
+          for name in ('ic_launcher','ic_launcher_round'):
+            (folder/(name+'.xml')).write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@android:color/black"/><foreground android:drawable="@drawable/pulse_budget_icon"/></adaptive-icon>')
+          gradle=Path('android/app/build.gradle')
+          import re
+          s=gradle.read_text()
+          s=re.sub(r'versionCode\s+\d+', 'versionCode 2', s)
+          s=re.sub(r'versionName\s+"[^"]+"', 'versionName "1.5.1"', s)
+          gradle.write_text(s)
+          PY
       - name: Build installable APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
           cd ..
-          cp android/app/build/outputs/apk/debug/app-debug.apk Pulse-Budget-v1.5.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Pulse-Budget-v1.5.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk Pulse-Budget-v1.5.1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Pulse-Budget-v1.5.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Pulse-Budget-v1.5.0
-          path: Pulse-Budget-v1.5.0.apk
+          name: Pulse-Budget-v1.5.1
+          path: Pulse-Budget-v1.5.1.apk
       - name: Publish direct APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.5.0 >/dev/null 2>&1 || gh release create v1.5.0 --title "Pulse Budget v1.5.0" --notes "Initial Android debug-signed APK."
-          gh release upload v1.5.0 Pulse-Budget-v1.5.0.apk --clobber
+          gh release view v1.5.1 >/dev/null 2>&1 || gh release create v1.5.1 --title "Pulse Budget v1.5.1" --notes "Safe area and Pulse launcher icon revision; debug-signed APK."
+          gh release upload v1.5.1 Pulse-Budget-v1.5.1.apk --clobber
