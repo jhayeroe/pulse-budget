@@ -1,0 +1,52 @@
+name: Build Android APK
+on:
+  push:
+    paths:
+      - '.github/workflows/android.yml'
+      - 'index.html'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@v3
+      - name: Package approved web UI
+        run: |
+          mkdir -p www
+          cp index.html www/
+          sed -i 's/V1.4.2 UI preview/V1.5.0/g' www/index.html
+          sed -i "s/if('serviceWorker' in navigator)/if(false)/g" www/index.html
+          npm init -y
+          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "Pulse Budget" com.pulse.budget --web-dir www
+          npx cap add android
+          npx cap sync android
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build installable APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk Pulse-Budget-v1.5.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Pulse-Budget-v1.5.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-Budget-v1.5.0
+          path: Pulse-Budget-v1.5.0.apk
+      - name: Publish direct APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.5.0 >/dev/null 2>&1 || gh release create v1.5.0 --title "Pulse Budget v1.5.0" --notes "Initial Android debug-signed APK."
+          gh release upload v1.5.0 Pulse-Budget-v1.5.0.apk --clobber
